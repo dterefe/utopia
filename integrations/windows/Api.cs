@@ -17,7 +17,6 @@ internal sealed record Settings
     public required string ProtectionContext {get;init;}
     public required string AccountId {get;init;}
     public required string Local {get;init;}
-    public string? DefaultKb {get;init;}
     public string? Podman {get;init;}
     public string? Machine {get;init;}
     public string? Container {get;init;}

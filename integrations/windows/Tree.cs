@@ -7,7 +7,7 @@ using FI = Fsp.Interop.FileInfo;
 namespace Utopia.Folio;
 
 // Projection entries have navigation paths. Writes use the independent Utopia IDs.
-internal enum Domain { Root, Workspaces, Workspace, KnowledgeBase, Library, Folder, Classes, Class,
+internal enum Domain { Root, View, Workspaces, Workspace, KnowledgeBase, Library, Folder, Classes, Class,
     Properties, Property, Entities, Entity, Document, Definition, Report, Shortcut, Placeholder, Staged }
 
 internal sealed class Entry
@@ -53,6 +53,18 @@ internal sealed class Tree
     internal readonly Dictionary<string,Entry> Nodes = new(Ci);
     internal readonly Dictionary<string,List<Entry>> Lists = new(Ci);
     internal readonly Entry Root;
+    // One prefix per (domain, base). Descendants and in-progress writes share
+    // canonical entries. Never resolve a chain of aliases or copy the vault.
+    internal readonly Dictionary<string,Entry> Routes = new(Ci);
+    internal string Resolve(string path)
+    {
+        if(!path.StartsWith(Bridge.DomainPath+@"\",StringComparison.OrdinalIgnoreCase))return path;
+        int split=path.IndexOf('\\',Bridge.DomainPath.Length+1);
+        if(split<0)return path;
+        int end=path.IndexOf('\\',split+1);
+        if(end<0)end=path.Length;
+        return Routes.TryGetValue(path[..end],out var dest)?dest.Path+path[end..]:path;
+    }
     internal string Account = "";
     internal int Docs, Busy, Failures, Kbs, Classes, Entities;
     internal bool Limited;

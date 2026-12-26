@@ -248,13 +248,9 @@ internal sealed class Tray : ApplicationContext
         Item("&Open Utopia",()=>Open("/"));
         Item("Open in &browser",()=>Program.OpenExternal(cfg.Origin+"/"),appOnline);
         Item("&Folio in Explorer",()=>Program.OpenFolder(Library.FilePath),File.Exists(Library.FilePath));
-        var home=snapshot.Nodes.Values.FirstOrDefault(e=>e.Kind==Domain.KnowledgeBase && e.Id==cfg.DefaultKb && e.Visibility=="restricted");
-        if(home!=null)
-        {
-            Item("Open &Library  ·  "+cfg.Mount,()=>Program.OpenFolder(cfg.Mount+home.Path+@"\Library"),mounted);
-            Item("Open &ontology",()=>Open("/kb/"+home.Id+"/ontology"));
-            Item("Open &graph",()=>Open("/kb/"+home.Id+"/graph"));
-        }
+        Item("&Knowledge bases",()=>Program.OpenFolder(cfg.Mount+Bridge.LibraryPath),mounted);
+        foreach(var domain in new[]{"Library","Classes","Entities","Properties"})
+            Item("Explore &"+domain,()=>Program.OpenFolder(cfg.Mount+Bridge.DomainPath+@"\"+domain),mounted);
         Item("Drive &guide",()=>Program.OpenExternal(cfg.Mount+@"\Drive guide.txt"),mounted);
         menu.Items.Add(new ToolStripSeparator());
         Item("&Refresh now",()=>Probe(false,true),!probing&&!paused);

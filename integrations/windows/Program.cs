@@ -47,16 +47,16 @@ internal static class Program
                 b.Refresh();
                 var status=new { connected=b.Ready, workspaces=b.Current.Nodes.Values.Count(n=>n.Workspace!=""&&n.Kind is Domain.Workspace or Domain.Workspaces),
                     kbCount=b.Current.Kbs, documents=b.Current.Docs, classes=b.Current.Classes, entities=b.Current.Entities,
-                    destination=b.Current.Nodes.Values.Any(n=>n.Kind==Domain.KnowledgeBase && n.Id==cfg.DefaultKb && n.Visibility=="restricted"&&n.Writable)};
+                    domainRoutes=b.Current.Routes.Count};
                 File.WriteAllText(Path.Combine(cfg.Local,"check.json"),JsonSerializer.Serialize(status));
                 return 0;
             }
             if(command is "--attach" or "--detach" or "--attached")
             {
-                string path=cfg.Mount+Bridge.LibraryPath;
-                if(command=="--attach" && (!IsOurs(cfg) || !Directory.Exists(path)))return 4;
-                if(command!="--attached")Library.Set(Library.FilePath,path,command=="--attach");
-                return Library.Set(Library.FilePath,path,null)==(command!="--detach")?0:5;
+                string[] paths=[cfg.Mount+Bridge.LibraryPath,cfg.Mount+Bridge.DomainPath];
+                if(command=="--attach" && (!IsOurs(cfg) || !paths.All(Directory.Exists)))return 4;
+                if(command!="--attached")foreach(var path in paths)Library.Set(Library.FilePath,path,command=="--attach");
+                return paths.All(path=>Library.Set(Library.FilePath,path,null)==(command!="--detach"))?0:5;
             }
             if(command=="--test-web")return Diagnostics.Web(cfg);
             if(command!="" && command!="--startup" && command!="--open") return 2;

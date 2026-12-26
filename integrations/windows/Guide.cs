@@ -5,7 +5,12 @@ internal static class Guide
     internal const string Drive = """
     Utopia in Windows Explorer
 
-    Open Knowledge bases and choose your destination. A name ending in [Open] is
+    In Folio, open a knowledge base, then choose Library, Classes, Entities
+    or Properties. To start with a domain, open one of those four folders
+    directly in Folio, then choose a knowledge base. Both paths edit the
+    same Utopia records. No default knowledge base receives your files.
+
+    A name ending in [Open] is
     visible to other Utopia users. A restricted base uses Utopia's member list.
 
     Ctrl+Shift+N creates something different depending on where you are.

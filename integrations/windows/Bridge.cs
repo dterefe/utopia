@@ -95,6 +95,7 @@ internal sealed partial class Bridge : IDisposable
         Entry? e;
         lock(sync)
         {
+            path=current.Resolve(path);
             e=Ready?temporary.GetValueOrDefault(path):null;
             e??=current.Nodes.GetValueOrDefault(path);
         }
@@ -226,6 +227,7 @@ internal sealed partial class Bridge : IDisposable
     }
     internal bool Rename(Entry entry,string target)
     {
+        lock(sync)target=current.Resolve(target);
         string name=Path.GetFileName(target);
         if (!entry.Editable || Paused || !Ready || IsPlaceholder(name) || !SafeName(name))return false;
         if(entry.Kind==Domain.Staged) return RenamePending(entry,target);

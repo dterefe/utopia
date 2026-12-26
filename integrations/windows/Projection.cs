@@ -6,6 +6,7 @@ namespace Utopia.Folio;
 internal sealed partial class Bridge
 {
     internal const string LibraryPath = @"\Knowledge bases";
+    internal const string DomainPath = @"\By domain";
     private const string Notes = "Folio notes";
     private const string Statements = "Folio statements";
     private static readonly string[] ActiveExtensions = [".url",".lnk",".scf",".library-ms",".search-ms",".website",".settingcontent-ms",".cmd",".bat",".ps1",".vbs",".js",".hta",".exe",".com",".pif",".msi",".scr",".reg",".cpl",".dll",".wsf",".jse",".vbe",".chm",".application",".appref-ms",".gadget",".theme",".diagcab",".inf",".msp",".msix"];
@@ -24,6 +25,8 @@ internal sealed partial class Bridge
         Api.Session();
         var tree=new Tree{Account=Api.Account};
         var top=tree.Add(tree.Root,"Knowledge bases",Domain.Workspaces);
+        var views=tree.Add(tree.Root,"By domain",Domain.View);
+        var lenses=new[]{"Library","Classes","Entities","Properties"}.Select(name=>tree.Add(views,name,Domain.View)).ToArray();
         Link(tree,tree.Root,"Open Utopia","/");
         tree.Text(tree.Root,"Drive guide.txt",Guide.Drive);
         var workspaces=Api.Get("/workspaces").Rows().ToList();
@@ -44,6 +47,14 @@ internal sealed partial class Bridge
                 node.Editable=item.Str("my_role") is "owner" or "admin";
                 tree.Kbs++;
                 ProjectKb(tree,node);
+                foreach(var lens in lenses)
+                {
+                    var dest=tree.Nodes[Path.Combine(node.Path,lens.Name)];
+                    var caption=workspaces.Count==1 ? node.Name : ws.Name+" · "+node.Name;
+                    var alias=tree.Add(lens,caption,Domain.View,node.Id);
+                    alias.Kb=node.Id;
+                    tree.Routes.Add(alias.Path,dest);
+                }
             }
         }
         foreach(var e in tree.Nodes.Values)
@@ -51,6 +62,7 @@ internal sealed partial class Bridge
             if (e.Id!="" && e.Dir)
                 e.Index=Entry.Stable(e.Id+"|"+e.Kind+"|"+Tree.Parent(e.Path));
         }
+        foreach(var route in tree.Routes)tree.Nodes[route.Key].Index=route.Value.Index;
         return tree;
     }
 

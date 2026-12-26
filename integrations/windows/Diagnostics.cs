@@ -45,6 +45,8 @@ internal static class Diagnostics
                 var test=Path.Combine(cfg.Local,"Folio-test.library-ms");
                 Library.TestFile(test);
                 Library.Set(test,cfg.Mount+Bridge.LibraryPath,true);
+                Library.Set(test,cfg.Mount+Bridge.DomainPath,true);
+                Say("Domains member="+Library.Set(test,cfg.Mount+Bridge.DomainPath,null));
                 Say("Library member="+Library.Set(test,cfg.Mount+Bridge.LibraryPath,null));
             }
             catch(Exception e){Say("Library failure "+e.HResult.ToString("X8")+" "+e.Message+" "+e.StackTrace);}
