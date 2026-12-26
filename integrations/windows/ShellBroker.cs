@@ -6,7 +6,7 @@ namespace Utopia.Folio;
 
 internal sealed partial class Tray
 {
-    internal const string ShellId="{B9CE78AE-609B-4A77-85DD-63254595BC32}";
+    internal const string ShellId="{B9CE78AE-609B-4A77-85DD-63254595BC33}";
     static string CleanField(string s)=>s.Replace('\t',' ').Replace('\r',' ').Replace('\n',' ').Replace('\0',' ');
     // Stable keys belong to the server. No user-supplied path, URI or command is executed.
     private string ShellRequest(string request)
@@ -15,8 +15,24 @@ internal sealed partial class Tray
         var tree=b.Current;
         var args=request.Split('\t');
         var rows=new StringBuilder();
-        var seen=new HashSet<string>();
+        bool browsing=args[0]=="browse";
+        var scope=args.Length==2?args[1].Split('/'):Array.Empty<string>();
+        static string[] Ids(Entry e,string field)=>e.Data?[field] is JsonArray a?a.Select(x=>x?.ToString()??"").ToArray():[];
         foreach(var kb in tree.Nodes.Values.Where(x=>x.Kind==Domain.KnowledgeBase))
+        {
+            if(browsing && args.Length>1 && (scope.Length!=3||scope[0]!=kb.Id))continue;
+            List<Entry> Section(string section)=>tree.Lists[Path.Combine(kb.Path,section)].ToList();
+            var classes=Section("Classes").Where(x=>x.Kind==Domain.Class).ToDictionary(x=>x.Id);
+            var lineage=new HashSet<string>();
+            void Visit(string id){
+                if(classes.TryGetValue(id,out var c)&&lineage.Add(id))
+                    foreach(var ancestor in Ids(c,"parents"))Visit(ancestor);
+            }
+            if(browsing&&scope.Length==3&&scope[1]=="Class"){
+                Visit(scope[2]);if(lineage.Count==0)continue;
+            }
+            string Names(string[] ids)=>ids.Length==0?"Any class":string.Join(", ",ids.Select(id=>classes.TryGetValue(id,out var c)?c.Data.Str("label"):id));
+        var seen=new HashSet<string>();
         foreach(var entry in new[]{"Classes","Properties","Entities"}.SelectMany(section=>tree.Lists[Path.Combine(kb.Path,section)]).Prepend(kb))
         {
             if(entry.Kind is not (Domain.KnowledgeBase or Domain.Entity or Domain.Property or Domain.Class))continue;
@@ -31,9 +47,39 @@ internal sealed partial class Tray
                 Domain.Property=>entry.Data.Str("datatype",entry.Data.Str("kind")),
                 _=>entry.Data.Str("description")
             };
+            if(entry.Kind==Domain.Property){
+                var domains=Ids(entry,"domains");
+                var ranges=Ids(entry,"ranges");
+                bool attr=entry.Data.Str("kind")=="attribute";
+                kind=attr?"Attribute":"Relation";
+                detail=Names(domains)+" → "+(attr?entry.Data.Str("datatype","literal"):Names(ranges));
+                if(lineage.Count>0){
+                    var source=domains.Length==0||domains.Any(lineage.Contains);
+                    var target=!attr&&(ranges.Length==0||ranges.Any(lineage.Contains));
+                    if(!source&&!target)continue;
+                    detail=(attr?"":source&&target?"In and out · ":source?"Outgoing · ":"Incoming · ")+detail;
+                }
+            }
+            if(browsing){
+                bool show=args.Length==1?entry==kb:lineage.Count==0?entry.Kind switch{
+                    Domain.Class=>!Ids(entry,"parents").Any(classes.ContainsKey),
+                    Domain.Entity=>!classes.ContainsKey(entry.Type??""),
+                    Domain.Property=>Ids(entry,"domains").Length==0||!Ids(entry,"domains").Any(classes.ContainsKey),
+                    _=>false
+                }:entry.Kind switch{
+                    Domain.Class=>!lineage.Contains(entry.Id)&&Ids(entry,"parents").Contains(scope[2]),
+                    Domain.Entity=>entry.Type==scope[2],
+                    Domain.Property=>true,
+                    _=>false
+                };
+                if(!show)continue;
+            }
             var row=string.Join('\t',token,entry.Editable?"1":"0",caption,kind,CleanField(kb.Name),CleanField(detail));
-            if(args.Length==1&&args[0]=="list"){rows.AppendLine(row);continue;}
+            if(browsing||args.Length==1&&args[0]=="list"){rows.AppendLine(row);continue;}
             if(args.Length<2||args[1]!=token)continue;
+            if(args.Length==2&&args[0]=="properties"&&entry.Kind==Domain.Entity){
+                Dispatch(()=>InspectEntity(kb.Id,entry.Id));return "OK";
+            }
             if(args.Length==2&&args[0]=="open"){
                 if(entry==kb){
                     var shelf=Library.Shelf(cfg);
@@ -59,7 +105,56 @@ internal sealed partial class Tray
                 return string.Join('\t',token,"1",name,kind,CleanField(kb.Name),CleanField(detail));
             }
         }
+        }
         return rows.ToString();
+    }
+    private void InspectEntity(string kb,string initial)
+    {
+        var dialog=new Form{Width=790,Height=510,StartPosition=FormStartPosition.CenterScreen};
+        var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true};
+        var list=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,MultiSelect=false};
+        foreach(var title in new[]{"Property","Direction","Value or entity","Valid from","Valid to","Qualifiers"})
+            list.Columns.Add(title,title=="Value or entity"?195:120);
+        var history=new Stack<string>();
+        var current=initial;
+        int sequence=0;
+        var back=new Button{Text="&Back",AutoSize=true};
+        var edit=new Button{Text="&Edit in Utopia",AutoSize=true};
+        var refresh=new Button{Text="&Refresh",AutoSize=true};
+        bar.Controls.AddRange([back,edit,refresh]);
+        dialog.Controls.Add(list);dialog.Controls.Add(bar);
+        async void ShowDetails(string id){
+            int version=++sequence;
+            current=id;back.Enabled=history.Count>0;
+            list.Items.Clear();dialog.Text="Loading entity…";
+            try{
+                var data=await Task.Run(()=>b.Api.Entity("/kbs/"+kb+"/entities/"+id));
+                if(dialog.IsDisposed||version!=sequence)return;
+                dialog.Text=data["entity"].Str("name")+" — Properties";
+                foreach(var f in data["facts"].Rows()){
+                    var obj=f["object_value"];
+                    var target=f.Str("other_id");
+                    var value=target.Length>0?f.Str("other_name",target):
+                        obj is JsonObject o?(o["value"]??o["summary"]??o).ToString():obj?.ToString()??"";
+                    var item=new ListViewItem(new[]{f.Str("predicate_label",f.Str("predicate_key",f.Str("said_as"))),
+                        target.Length==0?"":f.Str("direction")=="in"?"← Incoming":"→ Outgoing",
+                        value,f.Str("valid_from"),f.Str("valid_to"),f["qualifiers"]?.ToJsonString()??""});
+                    if(Guid.TryParse(target,out _))item.Tag=target;
+                    list.Items.Add(item);
+                }
+                if(list.Items.Count==0)dialog.Text+=" (no values)";
+            }catch{if(!dialog.IsDisposed&&version==sequence)dialog.Text="Entity unavailable — Refresh to retry";}
+        }
+        edit.Click+=(_,_)=>Open("/kb/"+kb+"/graph?entity="+current);
+        refresh.Click+=(_,_)=>ShowDetails(current);
+        back.Click+=(_,_)=>{if(history.TryPop(out var previous))ShowDetails(previous);};
+        list.ItemActivate+=(_,_)=>{
+            if(list.SelectedItems.Count==1&&list.SelectedItems[0].Tag is string next){
+                history.Push(current);ShowDetails(next);
+            }else edit.PerformClick();
+        };
+        dialog.Shown+=(_,_)=>ShowDetails(initial);
+        dialog.Show();
     }
     private async Task ServeShell()
     {

@@ -13,7 +13,7 @@
 #include <new>
 using std::wstring;
 using Rows=std::vector<wstring>;
-static const CLSID cls={0xb9ce78ae,0x609b,0x4a77,{0x85,0xdd,0x63,0x25,0x45,0x95,0xbc,0x32}};
+static const CLSID cls={0xb9ce78ae,0x609b,0x4a77,{0x85,0xdd,0x63,0x25,0x45,0x95,0xbc,0x33}};
 static LONG count=0;
 struct Life{LONG refs=1;Life(){InterlockedIncrement(&count);}~Life(){InterlockedDecrement(&count);}};
 #define RC ULONG STDMETHODCALLTYPE AddRef() override{return InterlockedIncrement(&refs);} ULONG STDMETHODCALLTYPE Release() override{auto r=InterlockedDecrement(&refs);if(!r)delete this;return r;}
@@ -87,9 +87,16 @@ struct Enum final:IEnumIDList,Life{
  HRESULT STDMETHODCALLTYPE Reset()override{pos=0;return S_OK;}
  HRESULT STDMETHODCALLTYPE Clone(IEnumIDList**p)override{auto e=new Enum;e->rows=rows;e->pos=pos;*p=e;return S_OK;}
 };
+static bool container(const wstring &row){
+ auto type=field(row,3);return type==L"Class"||type==L"Knowledge base";
+}
 struct Action final:IContextMenu,Life{
  wstring key;
- explicit Action(wstring v):key(std::move(v)){}
+ PIDLIST_ABSOLUTE path;
+ bool entity,kb;
+ Action(const wstring& row,PCIDLIST_ABSOLUTE root,PCUITEMID_CHILD p):key(field(row,0)),
+ path(container(row)?ILCombine(root,p):nullptr),entity(field(row,3)==L"Entity"),kb(field(row,3)==L"Knowledge base"){}
+ ~Action(){CoTaskMemFree(path);}
  RC
  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void**p)override{
   *p=nullptr;if(id!=IID_IUnknown&&id!=IID_IContextMenu)return E_NOINTERFACE;
@@ -97,16 +104,22 @@ struct Action final:IContextMenu,Life{
  }
  HRESULT STDMETHODCALLTYPE QueryContextMenu(HMENU m,UINT i,UINT first,UINT last,UINT flags)override{
   if(first>last||flags&CMF_NOVERBS)return S_OK;
-  InsertMenuW(m,i,MF_BYPOSITION|MF_STRING,first,L"&Open in Utopia");SetMenuDefaultItem(m,first,FALSE);return 1;
+  InsertMenuW(m,i,MF_BYPOSITION|MF_STRING,first,path?L"&Explore":L"&Open in Utopia");SetMenuDefaultItem(m,first,FALSE);
+  if(first==last||(!path&&!entity)||flags&CMF_DEFAULTONLY)return 1;
+  InsertMenuW(m,i+1,MF_BYPOSITION|MF_STRING,first+1,entity?L"&Properties":kb?L"Open &library":L"Open in &Utopia");return 2;
  }
  HRESULT STDMETHODCALLTYPE InvokeCommand(LPCMINVOKECOMMANDINFO cmd)override{
-  if(IS_INTRESOURCE(cmd->lpVerb)?LOWORD(cmd->lpVerb)!=0:lstrcmpiA(cmd->lpVerb,"open")!=0)return E_INVALIDARG;
+  int id=IS_INTRESOURCE(cmd->lpVerb)?LOWORD(cmd->lpVerb):!lstrcmpiA(cmd->lpVerb,"open")?0:
+   !lstrcmpiA(cmd->lpVerb,entity?"properties":"utopia")?1:-1;
+  if(id<0||id>1)return E_INVALIDARG;
+  if(!id&&path)return SHOpenFolderAndSelectItems(path,0,nullptr,0);
+  if(id&&entity)return request(L"properties\t"+key)==L"OK"?S_OK:E_FAIL;
   return request(L"open\t"+key)==L"OK"?S_OK:E_FAIL;
  }
  HRESULT STDMETHODCALLTYPE GetCommandString(UINT_PTR id,UINT flags,UINT*,LPSTR out,UINT size)override{
-  if(id)return E_INVALIDARG;
-  if(flags==GCS_VERBW)lstrcpynW((LPWSTR)out,L"open",size);
-  else if(flags==GCS_VERBA)lstrcpynA(out,"open",size);else return E_NOTIMPL;return S_OK;
+  if(id>1)return E_INVALIDARG;
+  if(flags==GCS_VERBW)lstrcpynW((LPWSTR)out,id?(entity?L"properties":L"utopia"):L"open",size);
+  else if(flags==GCS_VERBA)lstrcpynA(out,id?(entity?"properties":"utopia"):"open",size);else return E_NOTIMPL;return S_OK;
  }
 };
 static const PROPERTYKEY columns[]={PKEY_ItemNameDisplay,PKEY_ItemTypeText,{cls,2},{cls,3},{cls,4}};
@@ -126,25 +139,45 @@ struct ObjectStore final:IShellFolder2,IPersistFolder2,Life{
  HRESULT STDMETHODCALLTYPE Initialize(PCIDLIST_ABSOLUTE path)override{CoTaskMemFree(root);root=ILCloneFull(path);return root?S_OK:E_OUTOFMEMORY;}
  HRESULT STDMETHODCALLTYPE GetCurFolder(PIDLIST_ABSOLUTE*out)override{*out=ILCloneFull(root);return *out?S_OK:E_FAIL;}
  HRESULT STDMETHODCALLTYPE ParseDisplayName(HWND,IBindCtx*,LPWSTR name,ULONG* eaten,PIDLIST_RELATIVE*out,ULONG* attrs)override{
-  *out=nullptr;IEnumIDList* en=nullptr;auto hr=EnumObjects(nullptr,SHCONTF_NONFOLDERS,&en);if(FAILED(hr))return hr;
+  *out=nullptr;IEnumIDList* en=nullptr;auto hr=EnumObjects(nullptr,SHCONTF_FOLDERS|SHCONTF_NONFOLDERS,&en);if(FAILED(hr))return hr;
+  wstring part(name);auto split=part.find(L'\\');part=part.substr(0,split);
   PITEMID_CHILD p;while(en->Next(1,&p,nullptr)==S_OK){
-   auto row=decode(p);if(field(row,0)==name){*out=p;break;}CoTaskMemFree(p);
+   auto row=decode(p);if(field(row,0)==part){*out=p;break;}CoTaskMemFree(p);
   }en->Release();if(!*out)return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+  if(split!=wstring::npos){
+   IShellFolder* sub=nullptr;auto first=*out;*out=nullptr;
+   hr=BindToObject(first,nullptr,IID_PPV_ARGS(&sub));
+   if(SUCCEEDED(hr)){
+    PIDLIST_RELATIVE tail=nullptr;hr=sub->ParseDisplayName(nullptr,nullptr,name+split+1,nullptr,&tail,attrs);
+    if(SUCCEEDED(hr)){*out=ILCombine(first,tail);if(!*out)hr=E_OUTOFMEMORY;}
+    CoTaskMemFree(tail);sub->Release();
+   }
+   CoTaskMemFree(first);if(eaten&&SUCCEEDED(hr))*eaten=lstrlenW(name);return hr;
+  }
   if(eaten)*eaten=lstrlenW(name);if(attrs){PCUITEMID_CHILD child=*out;GetAttributesOf(1,&child,attrs);}return S_OK;
  }
  HRESULT STDMETHODCALLTYPE EnumObjects(HWND,SHCONTF flags,IEnumIDList**out)override{
   auto e=new Enum;*out=e;
-  if(flags&SHCONTF_NONFOLDERS){
-   auto data=request(L"list");size_t start=0;
+  if(flags&(SHCONTF_FOLDERS|SHCONTF_NONFOLDERS)){
+   auto scope=root?field(decode(ILFindLastID(root)),0):wstring();
+   auto data=request(scope.empty()?L"browse":L"browse\t"+scope);size_t start=0;
    while(start<data.size()){
     auto stop=data.find_first_of(L"\r\n",start);
     auto row=data.substr(start,stop-start);
-    if(row.size()<32000&&std::count(row.begin(),row.end(),L'\t')==5)e->rows.push_back(std::move(row));
+    if(row.size()<32000&&std::count(row.begin(),row.end(),L'\t')==5&&(flags&(container(row)?SHCONTF_FOLDERS:SHCONTF_NONFOLDERS)))e->rows.push_back(std::move(row));
     if(stop==wstring::npos)break;start=stop+1;
    }
   }return S_OK;
  }
- HRESULT STDMETHODCALLTYPE BindToObject(PCUIDLIST_RELATIVE,IBindCtx*,REFIID,void**p)override{*p=nullptr;return E_NOINTERFACE;}
+ HRESULT STDMETHODCALLTYPE BindToObject(PCUIDLIST_RELATIVE p,IBindCtx* ctx,REFIID id,void**out)override{
+  *out=nullptr;if(!container(decode(p)))return E_NOINTERFACE;
+  auto first=ILCloneFirst(p);if(!first)return E_OUTOFMEMORY;
+  auto abs=ILCombine(root,first);CoTaskMemFree(first);if(!abs)return E_OUTOFMEMORY;
+  auto sub=new ObjectStore;auto hr=sub->Initialize(abs);CoTaskMemFree(abs);
+  auto rest=ILNext(p);
+  if(SUCCEEDED(hr))hr=ILIsEmpty(rest)?sub->QueryInterface(id,out):sub->BindToObject(rest,ctx,id,out);
+  sub->Release();return hr;
+ }
  HRESULT STDMETHODCALLTYPE BindToStorage(PCUIDLIST_RELATIVE,IBindCtx*,REFIID,void**p)override{*p=nullptr;return E_NOINTERFACE;}
  HRESULT STDMETHODCALLTYPE CompareIDs(LPARAM flags,PCUIDLIST_RELATIVE a,PCUIDLIST_RELATIVE b)override{
   auto x=decode(a),y=decode(b);auto i=LOWORD(flags);
@@ -157,19 +190,26 @@ struct ObjectStore final:IShellFolder2,IPersistFolder2,Life{
  }
  HRESULT STDMETHODCALLTYPE GetAttributesOf(UINT n,PCUITEMID_CHILD_ARRAY ids,SFGAOF*mask)override{
   if(!n){*mask&=SFGAO_FOLDER|SFGAO_BROWSABLE;return S_OK;}
-  SFGAOF f=SFGAO_CANRENAME;
-  for(UINT i=0;i<n;++i)if(field(decode(ids[i]),1)!=L"1")f=0;
+  SFGAOF f=SFGAO_CANRENAME|SFGAO_FOLDER|SFGAO_BROWSABLE|SFGAO_HASPROPSHEET;
+  for(UINT i=0;i<n;++i){
+   auto row=decode(ids[i]);if(field(row,1)!=L"1")f&=~SFGAO_CANRENAME;
+   if(!container(row))f&=~(SFGAO_FOLDER|SFGAO_BROWSABLE);
+   if(field(row,3)!=L"Entity")f&=~SFGAO_HASPROPSHEET;
+  }
   *mask&=f;return S_OK;
  }
  HRESULT STDMETHODCALLTYPE GetUIObjectOf(HWND,UINT n,PCUITEMID_CHILD_ARRAY ids,REFIID id,UINT*,void**p)override{
   *p=nullptr;if(n!=1)return E_NOINTERFACE;auto row=decode(ids[0]);if(row.empty())return E_INVALIDARG;
-  if(id==IID_IContextMenu){*p=static_cast<IContextMenu*>(new Action(field(row,0)));return S_OK;}
+  if(id==IID_IContextMenu){*p=static_cast<IContextMenu*>(new Action(row,root,ids[0]));return S_OK;}
   return E_NOINTERFACE;
  }
  HRESULT STDMETHODCALLTYPE GetDisplayNameOf(PCUITEMID_CHILD item,SHGDNF flags,STRRET*out)override{
   auto row=decode(item);if(row.empty())return E_INVALIDARG;
   if(flags&SHGDN_FORPARSING){
-   wstring prefix=(flags&SHGDN_INFOLDER)?L"":L"::{B9CE78AE-609B-4A77-85DD-63254595BC32}\\";
+   wstring prefix=(flags&SHGDN_INFOLDER)?L"":L"::{B9CE78AE-609B-4A77-85DD-63254595BC33}\\";
+   if(!prefix.empty()&&root)for(auto p=root;!ILIsEmpty(p);p=ILNext(p)){
+    auto parent=decode(p);if(!parent.empty())prefix+=field(parent,0)+L"\\";
+   }
    return str(prefix+field(row,0),out);
   }return str(field(row,2),out);
  }
@@ -179,7 +219,7 @@ struct ObjectStore final:IShellFolder2,IPersistFolder2,Life{
   auto reply=request(L"rename\t"+field(row,0)+L"\t"+field(row,2)+L"\t"+name);
   if(reply.empty()||field(reply,0)!=field(row,0))return E_FAIL;
   auto next=encode(reply);if(!next)return E_OUTOFMEMORY;
-  if(root){auto x=ILCombine(root,p),y=ILCombine(root,next);if(x&&y)SHChangeNotify(SHCNE_RENAMEITEM,SHCNF_IDLIST,x,y);CoTaskMemFree(x);CoTaskMemFree(y);}
+  if(root){auto x=ILCombine(root,p),y=ILCombine(root,next);if(x&&y)SHChangeNotify(container(row)?SHCNE_RENAMEFOLDER:SHCNE_RENAMEITEM,SHCNF_IDLIST,x,y);CoTaskMemFree(x);CoTaskMemFree(y);}
   if(out)*out=next;else CoTaskMemFree(next);return S_OK;
  }
  HRESULT STDMETHODCALLTYPE GetDefaultSearchGUID(GUID*)override{return E_NOTIMPL;}

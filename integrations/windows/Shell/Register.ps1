@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$InstallDir)
 $ErrorActionPreference='Stop'
-$id='{B9CE78AE-609B-4A77-85DD-63254595BC32}'
-$dll=(Resolve-Path -LiteralPath (Join-Path $InstallDir 'FolioShell.dll')).Path
+$id='{B9CE78AE-609B-4A77-85DD-63254595BC33}'
+$dll=(Resolve-Path -LiteralPath (Join-Path $InstallDir 'FolioShell2.dll')).Path
 $key="HKCU:\Software\Classes\CLSID\$id"
 if(Test-Path "$key\InprocServer32"){
  if((Get-Item "$key\InprocServer32").GetValue('') -ne $dll){throw 'Class identifier already registered.'}
