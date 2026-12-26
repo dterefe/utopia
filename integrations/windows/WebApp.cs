@@ -55,6 +55,22 @@ internal sealed class WebApp : Form
             browser.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,
                 CoreWebView2WebResourceRequestSourceKinds.All);
             browser.WebResourceRequested+=(_,e)=>{
+                // Serve the fork's ontology selection UI in the signed-in desktop
+                // window. Only packaged static assets are eligible, never API traffic.
+                if(Same(e.Request.Uri) && e.Request.Method=="GET"){
+                    var uri=new Uri(e.Request.Uri);
+                    var path=uri.AbsolutePath;
+                    var asset=System.Text.RegularExpressions.Regex.IsMatch(path,@"^/assets/[a-zA-Z0-9._-]+\.(js|css|woff2)$");
+                    var page=path.EndsWith("/ontology",StringComparison.Ordinal) && uri.Query.StartsWith("?kind=",StringComparison.Ordinal);
+                    if(page||asset){
+                        var local=Path.Combine(AppContext.BaseDirectory,"Web",page?"index.html":path[1..]);
+                        if(File.Exists(local)){
+                            var mime=Path.GetExtension(local) switch{".css"=>"text/css",".js"=>"text/javascript",".woff2"=>"font/woff2",_=>"text/html; charset=utf-8"};
+                            e.Response=env.CreateWebResourceResponse(File.OpenRead(local),200,"OK","Content-Type: "+mime+"\r\nCache-Control: no-store");
+                            return;
+                        }
+                    }
+                }
                 if(Uri.TryCreate(e.Request.Uri,UriKind.Absolute,out var u) &&
                     (u.Scheme=="http"||u.Scheme=="https") && !Same(e.Request.Uri) &&
                     (u.IsLoopback || u.Scheme!="https"))

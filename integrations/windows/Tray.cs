@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Utopia.Folio;
 
-internal sealed class Tray : ApplicationContext
+internal sealed partial class Tray : ApplicationContext
 {
     private readonly Bridge b;
     private readonly Settings cfg;
@@ -38,6 +38,11 @@ internal sealed class Tray : ApplicationContext
         tick.Tick+=(_,_)=>{Paint();if(!paused && !probing && Environment.TickCount64>=nextHealth)Probe(false);};
         tick.Start();
         _=Listen();
+        if(cfg.Port==1516){
+            using var state=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Utopia\Folio");
+            state.SetValue("Process",Environment.ProcessId);
+            for(int i=0;i<3;i++)_=Task.Run(ServeShell);
+        }
         Dispatch(()=>Probe(cfg.StartServices,true));
     }
 
@@ -201,10 +206,6 @@ internal sealed class Tray : ApplicationContext
         }
         try
         {
-            if(route.StartsWith("members:")){
-                if(host!=null && b.Current.Members.TryGetValue(route,out var set))Program.OpenFolder(cfg.Mount+set.Path);
-                return;
-            }
             if(route.StartsWith("property:"))
             {
                 route="/kb/"+route.Split(':')[1]+"/ontology";
@@ -256,6 +257,7 @@ internal sealed class Tray : ApplicationContext
         Item("&Open Utopia",()=>Open("/"));
         Item("Open in &browser",()=>Program.OpenExternal(cfg.Origin+"/"),appOnline);
         Item("&Folio in Explorer",()=>Program.OpenFolder(Library.FilePath),File.Exists(Library.FilePath));
+        Item("Utopia &objects",()=>Program.OpenFolder("shell:::"+ShellId),mounted);
         Item("&Knowledge bases",()=>Program.OpenFolder(cfg.Mount+Bridge.LibraryPath),mounted);
         foreach(var domain in new[]{"Library","Classes","Entities","Properties"})
             Item("Explore &"+domain,()=>Program.OpenFolder(cfg.Mount+Bridge.DomainPath+@"\"+domain),mounted);

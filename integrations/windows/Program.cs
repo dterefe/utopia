@@ -40,6 +40,11 @@ internal static class Program
         {
             var cfg=Settings.Load(file);
             string command=args.FirstOrDefault()??"";
+            if(command=="--register"){RecordFile.Register();return 0;}
+            if(command=="--record" && args.Length==2){
+                try{args=["--open",RecordFile.Route(args[1])];command="--open";}
+                catch{MessageBox.Show("This Utopia record is invalid or unavailable.","Utopia");return 2;}
+            }
             if(command=="--exit"||command=="--refresh")return Call(cfg,command)?0:3;
             if(command=="--check")
             {

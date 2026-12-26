@@ -65,9 +65,9 @@ internal sealed partial class Bridge
         if(!e.Editable || !Ready || Paused || h.Closed)throw new UnauthorizedAccessException();
         if(!pending.TryGetValue(e.Path,out var d))
         {
-            if(e.Kind is not (Domain.Document or Domain.Definition))throw new UnauthorizedAccessException();
+            if(e.Kind is not (Domain.Document or Domain.Definition or Domain.Catalog or Domain.EntityData or Domain.FactData))throw new UnauthorizedAccessException();
             var active=current.Nodes.GetValueOrDefault(e.Path);
-            if(active==null || active.Id!=e.Id || active.Revision!=e.Revision || active.Digest!=e.Digest)
+            if(active==null || active.Id!=e.Id || (e.Kind!=Domain.FactData && active.Revision!=e.Revision) || active.Digest!=e.Digest)
                 throw new InvalidDataException("Stale open.");
             var initial=truncate?null:(h.Bytes ?? e.Load!());
             d=Begin(ForDraft(e),e);
@@ -270,10 +270,22 @@ internal sealed partial class Bridge
         var original=d.Original;
         var parent=current.Nodes.GetValueOrDefault(Tree.Parent(f.Path))??throw new InvalidDataException();
         if(parent.Kb!=f.Kb || !parent.Writable)throw new UnauthorizedAccessException();
+        if(original?.Kind is Domain.EntityData or Domain.Catalog or Domain.FactData)
+        {
+            if(!original.Editable || current.Nodes.GetValueOrDefault(f.Path)?.Id!=original.Id)
+                throw new InvalidDataException("Stale record.");
+            var value=JsonNode.Parse(Decode(bytes).TrimStart('\uFEFF'))!.AsObject();
+            var before=original.Data??JsonNode.Parse(original.Load!())!.AsObject();
+            if(original.Kind==Domain.EntityData)value=RecordFile.Decode(f.Path,value,f.Kb,original.Id);
+            if(JsonNode.DeepEquals(before,value))return;
+            ApplyEdit(original,before,value);
+            return;
+        }
         if(original?.Kind==Domain.Definition)
         {
             if(parent.Id!=original.Id||parent.Revision!=original.Revision)throw new InvalidDataException();
             var value=JsonNode.Parse(Decode(bytes).TrimStart('\uFEFF'))!.AsObject();
+            value=RecordFile.Decode(f.Path,value,f.Kb,original.Id);
             if (!JsonNode.DeepEquals(original.Data,value)) SaveSchema(parent,value);
             return;
         }

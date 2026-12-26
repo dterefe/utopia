@@ -229,12 +229,6 @@ internal sealed partial class Bridge : IDisposable
     {
         lock(sync)target=current.Resolve(target);
         string name=Path.GetFileName(target);
-        if(entry.Kind==Domain.Entity && !entry.Dir)
-        {
-            if(!name.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))return false;
-            name=name[..^4];
-            if(string.IsNullOrWhiteSpace(name)||Tree.Clean(name)!=name)return false;
-        }
         if (!entry.Editable || Paused || !Ready || IsPlaceholder(name) || !SafeName(name))return false;
         if(entry.Kind==Domain.Staged) return RenamePending(entry,target);
         lock(gate)

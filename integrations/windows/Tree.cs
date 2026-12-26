@@ -8,7 +8,7 @@ namespace Utopia.Folio;
 
 // Projection entries have navigation paths. Writes use the independent Utopia IDs.
 internal enum Domain { Root, View, Workspaces, Workspace, KnowledgeBase, Library, Folder, Classes, Class,
-    Properties, Property, Entities, Entity, Document, Definition, Report, Shortcut, Placeholder, Staged }
+    Properties, Property, Entities, Entity, Document, Definition, Report, Catalog, EntityData, FactData, Placeholder, Staged }
 
 internal sealed class Entry
 {
@@ -58,7 +58,6 @@ internal sealed class Tree
     internal readonly Dictionary<string,Entry> Routes = new(Ci);
     internal readonly Dictionary<string,Entry> Files=new(Ci);
     internal readonly Dictionary<string,string[]> Libraries=new(Ci);
-    internal readonly Dictionary<string,Entry> Members=new(Ci);
     internal string Resolve(string path)
     {
         if(Files.TryGetValue(path,out var file))return file.Path;

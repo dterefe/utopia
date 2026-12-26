@@ -136,9 +136,16 @@ export function Ontology() {
   const { kb } = useKb();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [sel, setSel] = useState<Sel>(null);
+  const [sel, setSel] = useState<Sel>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const kind = params.get("kind");
+    const id = params.get("id");
+    if ((kind === "class" || kind === "relation") && id &&
+        /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return {kind, id};
+    return null;
+  });
   const [edit, setEdit] = useState<Edit>(null);
-  const [railTab, setRailTab] = useState<"classes" | "properties">("classes");
+  const [railTab, setRailTab] = useState<"classes" | "properties">(sel?.kind === "relation" ? "properties" : "classes");
   /* 主区看图还是看表（#498）。**默认图**，而且**记住上次那一版**——这是
      "我习惯怎么读这一页"，不是"这个链接指向什么"，所以进 localStorage 不进
      URL（与知识库切换器同一条判断，见 KbScope）。隐私模式下读写都会抛，

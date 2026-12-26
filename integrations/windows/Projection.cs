@@ -12,24 +12,15 @@ internal sealed partial class Bridge
     private static readonly string[] ActiveExtensions = [".url",".lnk",".scf",".library-ms",".search-ms",".website",".settingcontent-ms",".cmd",".bat",".ps1",".vbs",".js",".hta",".exe",".com",".pif",".msi",".scr",".reg",".cpl",".dll",".wsf",".jse",".vbe",".chm",".application",".appref-ms",".gadget",".theme",".diagcab",".inf",".msp",".msix"];
     private static bool SafeName(string name) =>
         !ActiveExtensions.Contains(Path.GetExtension(name),Tree.Ci) && !name.Equals("desktop.ini",StringComparison.OrdinalIgnoreCase);
-    private static void Link(Tree t,Entry parent,string name,string path)
-    {
-        var link=t.Add(parent,name+".lnk",Domain.Shortcut,parent.Id,false);
-        link.Revision="lazy";
-        link.Load=()=>ShellLink.Make(path);
-    }
-
     private Tree Project()
     {
         Api.Health();
         Api.Session();
         var tree=new Tree{Account=Api.Account};
         var records=tree.Add(tree.Root,"Records",Domain.View);
-        var groups=tree.Add(tree.Root,"Membership",Domain.View);
         var top=tree.Add(tree.Root,"Knowledge bases",Domain.Workspaces);
         var views=tree.Add(tree.Root,"By domain",Domain.View);
         var lenses=new[]{"Library","Classes","Entities","Properties"}.Select(name=>tree.Add(views,name,Domain.View)).ToArray();
-        Link(tree,tree.Root,"Open Utopia","/");
         tree.Text(tree.Root,"Drive guide.txt",Guide.Drive);
         var workspaces=Api.Get("/workspaces").Rows().ToList();
         foreach (var w in workspaces)
@@ -53,8 +44,7 @@ internal sealed partial class Bridge
                 var items=tree.Add(records,title,Domain.View,node.Id);
                 items.Kb=node.Id;items.Workspace=node.Workspace;items.Visibility=node.Visibility;
                 items.Writable=node.Writable;
-                var members=tree.Add(groups,node.Id,Domain.View);
-                ProjectRecords(tree,node,items,members);
+                ProjectRecords(tree,node,items);
                 tree.Libraries.Add(items.Name,[Cfg.Mount+node.Path+@"\Library",Cfg.Mount+items.Path]);
                 foreach(var lens in lenses)
                 {
@@ -75,61 +65,37 @@ internal sealed partial class Bridge
         return tree;
     }
 
-    private static void ProjectRecords(Tree t,Entry kb,Entry items,Entry members)
+    private static void ProjectRecords(Tree t,Entry kb,Entry items)
     {
         IEnumerable<Entry> Rows(string folder,Domain kind)=>t.Lists[Path.Combine(kb.Path,folder)].Where(x=>x.Kind==kind);
-        var byType=new Dictionary<string,Entry>();
-        var label=new Dictionary<string,string>();
-        void Card(Entry parent,string text,string route,string hint,int icon,Entry? entity=null)
+        var summary=new JsonObject {["id"]=kb.Id,["workspace_id"]=kb.Workspace,["name"]=kb.Data.Str("name"),["visibility"]=kb.Visibility};
+        var catalog=t.Text(items,"Knowledge base.json",summary.ToJsonString(Json.Options)+"\n",Domain.Catalog);
+        catalog.Data=summary;catalog.Revision=summary.Version();catalog.Editable=kb.Editable;
+        foreach(var e in Rows("Entities",Domain.Entity))
         {
-            var label=Tree.Clean(text);
-            var e=t.Add(parent,label[..Math.Min(label.Length,98)]+".lnk",
-                entity==null?Domain.Shortcut:Domain.Entity,entity?.Id??kb.Id,false);
-            e.Revision="lazy";e.Load=()=>ShellLink.Make(route,hint,icon);
-            if(entity==null)return;
-            e.Type=entity.Type;e.Data=entity.Data;e.Editable=entity.Editable;
+            var data=new JsonObject {["id"]=e.Id,["kb_id"]=kb.Id,["canonical_name"]=e.Data.Str("name"),
+                ["type_id"]=e.Type==""?null:e.Type,["type_label"]=e.Data?["type_label"]?.DeepClone()};
+            var row=t.Text(items,Stem(e)+".utentity",RecordFile.Encode(".utentity",kb.Id,e.Id,data),Domain.EntityData);
+            row.Id=e.Id;row.Type=e.Type;row.Data=data;row.Revision=data.Version();row.Editable=e.Editable;
         }
-        Card(items,"Ontology","/kb/"+kb.Id+"/ontology","Edit classes and properties",21);
-        Card(items,"Graph","/kb/"+kb.Id+"/graph","Explore relationships",17);
-        foreach(var c in Rows("Classes",Domain.Class))
+        foreach(var schema in Rows("Classes",Domain.Class).Concat(Rows("Properties",Domain.Property)))
         {
-            string key="members:"+kb.Id+":"+c.Id;
-            var set=t.Add(members,c.Id,Domain.View);
-            set.Workspace=kb.Workspace;set.Kb=kb.Id;set.Visibility=kb.Visibility;set.Writable=kb.Writable;
-            label[c.Id]=c.Name;byType[c.Id]=set;t.Members[key]=set;
-            Card(items,c.Name+" · Class",key,"Class · "+c.Name+" · Show members",41);
-        }
-        foreach(var entity in Rows("Entities",Domain.Entity))
-        {
-            string route="/kb/"+kb.Id+"/graph?entity="+entity.Id+"&focus="+entity.Id;
-            string hint=label.GetValueOrDefault(entity.Type,"Unclassified")+" · "+kb.Name;
-            Card(items,entity.Name,route,hint,220,entity);
-            if(byType.TryGetValue(entity.Type,out var set))Card(set,entity.Name,route,hint,220,entity);
-        }
-        foreach(var prop in Rows("Properties",Domain.Property))
-        {
-            var original=t.Nodes[Path.Combine(prop.Path,"Definition.json")];
-            var file=t.Add(items,prop.Name[..Math.Min(prop.Name.Length,90)]+".property.json",Domain.Definition,prop.Id,false);
+            var suffix=schema.Kind==Domain.Class?".utclass":".utprop";
+            var original=t.Nodes[Path.Combine(schema.Path,"Definition"+suffix)];
+            var file=t.Add(items,Stem(schema)+suffix,Domain.Definition,schema.Id,false);
             file.Size=original.Size;file.Editable=original.Editable;
             t.Files[file.Path]=original;
         }
+        static string Stem(Entry e)=>e.Name.Length<=88?e.Name:e.Name[..(char.IsHighSurrogate(e.Name[87])?87:88)];
     }
 
     private void ProjectKb(Tree tree,Entry kb)
     {
-        string prefix="/kbs/"+kb.Id, web="/kb/"+kb.Id;
+        string prefix="/kbs/"+kb.Id;
         var library=tree.Add(kb,"Library",Domain.Library);
         var classes=tree.Add(kb,"Classes",Domain.Classes);
         var entities=tree.Add(kb,"Entities",Domain.Entities);
         var props=tree.Add(kb,"Properties",Domain.Properties);
-        Link(tree,kb,"Open in Utopia",web+"/library");
-        Link(tree,kb,"Review",web+"/review");
-        Link(tree,classes,"Ontology",web+"/ontology");
-        Link(tree,entities,"Graph",web+"/graph");
-        if(kb.Writable)
-        {
-            Link(tree,props,"Edit ontology","/kb/"+kb.Id+"/ontology");
-        }
         var sources=Api.Get(prefix+"/sources")["sources"].Rows().ToDictionary(x=>x.Id());
         var folders=new Dictionary<string,Entry>();
         foreach(var source in sources.Values.OrderBy(x=>x.Id()))
@@ -140,7 +106,6 @@ internal sealed partial class Bridge
             e.Writable=kb.Writable && source.Str("kind")=="folder";
             e.Editable=e.Writable;
             e.Data=source;
-            Link(tree,e,"View source",web+"/library?src="+e.Source);
         }
         foreach(var node in tree.Lists[library.Path]) folders[node.Source]=node;
         int offset=0;
@@ -192,7 +157,6 @@ internal sealed partial class Bridge
             Definition(tree,cl,c);
             var classProps=tree.Add(cl,"Properties",Domain.Properties);
             var instances=tree.Add(cl,"Entities",Domain.Entities);
-            if(kb.Writable)Link(tree,classProps,"Edit ontology",web+"/ontology");
             var lineage=new HashSet<string>();
             void Walk(string id)
             {
@@ -224,10 +188,9 @@ internal sealed partial class Bridge
             {
                 var e=tree.Add(parent,row.Str("name"),Domain.Entity,id);
                 e.Type=type;e.Data=row;e.Editable=kb.Writable;
-                Link(tree,e,"Open graph",web+"/graph?entity="+id+"&focus="+id);
-                var card=tree.Add(e,"Facts.json",Domain.Report,id,false);
+                var card=tree.Add(e,"Facts.json",Domain.FactData,id,false);
                 card.Load=()=>Encoding.UTF8.GetBytes(Api.Entity(prefix+"/entities/"+id).ToJsonString(Json.Options).ReplaceLineEndings("\r\n"));
-                card.Size=0;card.Revision="lazy";
+                card.Size=0;card.Revision="lazy";card.Editable=e.Writable;
             }
             Append(entities);
             if (context.TryGetValue(type,out var ctx)) Append(ctx.entities);
@@ -261,7 +224,8 @@ internal sealed partial class Bridge
         var record=schema.DeepClone().AsObject();
         record.Remove("usage");record.Remove("primary_parent");
         e.Revision=record.Version();
-        var file=tree.Text(e,"Definition.json",record.ToJsonString(Json.Options)+"\n",Domain.Definition);
+        var ext=e.Kind==Domain.Class?".utclass":".utprop";
+        var file=tree.Text(e,"Definition"+ext,RecordFile.Encode(ext,e.Kb,e.Id,record),Domain.Definition);
         file.Data=record;file.Revision=e.Revision;file.Editable=e.Editable;
     }
 }
