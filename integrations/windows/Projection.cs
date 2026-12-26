@@ -67,8 +67,7 @@ internal sealed partial class Bridge
         Link(tree,entities,"Graph",web+"/graph");
         if(kb.Writable)
         {
-            Link(tree,entities,"Record a fact","fact:"+kb.Id);
-            Link(tree,props,"Define a property","property:"+kb.Id);
+            Link(tree,props,"Edit ontology","/kb/"+kb.Id+"/ontology");
         }
         var sources=Api.Get(prefix+"/sources")["sources"].Rows().ToDictionary(x=>x.Id());
         var folders=new Dictionary<string,Entry>();
@@ -132,7 +131,7 @@ internal sealed partial class Bridge
             Definition(tree,cl,c);
             var classProps=tree.Add(cl,"Properties",Domain.Properties);
             var instances=tree.Add(cl,"Entities",Domain.Entities);
-            if(kb.Writable)Link(tree,classProps,"Define a property","property:"+kb.Id+":"+cl.Id);
+            if(kb.Writable)Link(tree,classProps,"Edit ontology",web+"/ontology");
             var lineage=new HashSet<string>();
             void Walk(string id)
             {

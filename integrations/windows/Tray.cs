@@ -197,10 +197,13 @@ internal sealed class Tray : ApplicationContext
         }
         try
         {
-            if(!route.StartsWith('/'))
+            if(route.StartsWith("property:"))
             {
-                await Commands.Show(b,route,marks[Light.Ready]);
-                return;
+                route="/kb/"+route.Split(':')[1]+"/ontology";
+            }
+            else if(!route.StartsWith('/'))
+            {
+                route="/kb/"+route.Split(':')[1]+"/graph";
             }
             if(window==null||window.IsDisposed)
             {
@@ -229,7 +232,7 @@ internal sealed class Tray : ApplicationContext
     }
     private void RebuildMenu()
     {
-        while(menu.Items.Count>0)menu.Items[0].Dispose();
+        while(menu.Items.Count>0){var row=menu.Items[0];menu.Items.RemoveAt(0);row.Dispose();}
         void Item(string text,Action? action=null,bool enabled=true)
         {
             var row=menu.Items.Add(text);
@@ -250,7 +253,7 @@ internal sealed class Tray : ApplicationContext
         {
             Item("Open &Library  ·  "+cfg.Mount,()=>Program.OpenFolder(cfg.Mount+home.Path+@"\Library"),mounted);
             Item("Open &ontology",()=>Open("/kb/"+home.Id+"/ontology"));
-            Item("Record a &fact…",()=>Open("fact:"+home.Id),home.Writable);
+            Item("Open &graph",()=>Open("/kb/"+home.Id+"/graph"));
         }
         Item("Drive &guide",()=>Program.OpenExternal(cfg.Mount+@"\Drive guide.txt"),mounted);
         menu.Items.Add(new ToolStripSeparator());

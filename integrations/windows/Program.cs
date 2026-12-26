@@ -58,7 +58,6 @@ internal static class Program
                 if(command!="--attached")Library.Set(Library.FilePath,path,command=="--attach");
                 return Library.Set(Library.FilePath,path,null)==(command!="--detach")?0:5;
             }
-            if(command=="--send")return Sender.Copy(cfg,args.Skip(1).ToArray());
             if(command=="--test-web")return Diagnostics.Web(cfg);
             if(command!="" && command!="--startup" && command!="--open") return 2;
             string route=command=="--open" && args.Length==2?args[1]:"/";
