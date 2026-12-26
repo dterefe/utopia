@@ -97,6 +97,10 @@ internal sealed class Tray : ApplicationContext
                 nextCatalog=Environment.TickCount64+(b.Current.Busy>0 ? 8000 : 45000);
             }
             if(!quitting && !paused && host==null && b.Ready)Mount();
+            if(catalog && host!=null && b.Ready){
+                try{await Task.Run(()=>Library.Publish(cfg,b.Current));}
+                catch(Exception e){b.Error(e);}
+            }
         }
         catch(Exception ex)
         {
@@ -197,6 +201,10 @@ internal sealed class Tray : ApplicationContext
         }
         try
         {
+            if(route.StartsWith("members:")){
+                if(host!=null && b.Current.Members.TryGetValue(route,out var set))Program.OpenFolder(cfg.Mount+set.Path);
+                return;
+            }
             if(route.StartsWith("property:"))
             {
                 route="/kb/"+route.Split(':')[1]+"/ontology";

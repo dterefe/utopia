@@ -9,7 +9,7 @@ internal static class ShellLink
     // Only fixed routes constructed from Utopia IDs can enter a shortcut or IPC request.
     private const string Id=@"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
     private static readonly Regex Allowed=new(
-        $@"\A(?:/|/kb/{Id}/(?:library(?:\?src={Id})?|graph(?:\?entity={Id}&focus={Id})?|review|ontology|doc/{Id})|(?:fact|property):{Id}(?::{Id})?)\z",
+        $@"\A(?:/|/kb/{Id}/(?:library(?:\?src={Id})?|graph(?:\?entity={Id}&focus={Id})?|review|ontology|doc/{Id})|members:{Id}:{Id}|(?:fact|property):{Id}(?::{Id})?)\z",
         RegexOptions.CultureInvariant);
     internal static bool Valid(string s)=>s.Length<256 && Allowed.IsMatch(s);
 
@@ -47,7 +47,7 @@ internal static class ShellLink
     [DllImport("ole32.dll",PreserveSig=false)]
     private static extern void CreateStreamOnHGlobal(IntPtr global,bool release,out IStream stream);
 
-    internal static byte[] Make(string route)
+    internal static byte[] Make(string route,string description="Open in Utopia",int icon=-1)
     {
         if(!Valid(route))throw new InvalidDataException("Unexpected Utopia route.");
         var link=(ILink)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"))!)!;
@@ -57,8 +57,9 @@ internal static class ShellLink
             link.SetPath(exe);
             link.SetWorkingDirectory(AppContext.BaseDirectory);
             link.SetArguments("--open \""+route+"\"");
-            link.SetDescription("Open in Utopia");
-            link.SetIconLocation(exe,0);
+            link.SetDescription(description);
+            if(icon<0)link.SetIconLocation(exe,0);
+            else link.SetIconLocation(Path.Combine(Environment.SystemDirectory,"shell32.dll"),icon);
             CreateStreamOnHGlobal(IntPtr.Zero,true,out var stream);
             try
             {

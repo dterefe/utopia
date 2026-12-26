@@ -62,6 +62,42 @@ internal static class Library
         try{SHGetNameFromIDList(list,0x80058000,out string path);return path;}
         finally{Marshal.FreeCoTaskMem(list);}
     }
+    internal static string Shelf(Settings cfg)=>Path.Combine(cfg.Local,"Libraries");
+    internal static void Publish(Settings cfg,Tree tree)
+    {
+        var shelf=Shelf(cfg);
+        Directory.CreateDirectory(shelf);
+        var manifest=Path.Combine(cfg.Local,"library-map.json");
+        var prior=File.Exists(manifest)?System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string[]>>(File.ReadAllText(manifest))!:new();
+        var next=tree.Libraries;
+        if(next.Count==prior.Count && next.All(x=>prior.TryGetValue(x.Key,out var paths) &&
+            paths.SequenceEqual(x.Value) && File.Exists(Path.Combine(shelf,x.Key+".library-ms"))))return;
+        foreach(var (title,locations) in next)
+        {
+            var file=Path.Combine(shelf,title+".library-ms");
+            if(File.Exists(file) && prior.TryGetValue(title,out var paths) && paths.SequenceEqual(locations))continue;
+            if(File.Exists(file)&&!prior.ContainsKey(title))throw new IOException("Library name occupied");
+            var lib=Create();
+            var dir=Item(shelf);
+            try{
+                foreach(var location in locations){
+                    var folder=Item(location);
+                    try{lib.AddFolder(folder);}finally{Marshal.Release(folder);}
+                }
+                lib.Save(dir,title,1,out var result);
+                Marshal.Release(result);
+            }finally{Marshal.Release(dir);Marshal.ReleaseComObject(lib);}
+        }
+        foreach(var old in prior.Keys)
+            if(!next.Keys.Contains(old,Tree.Ci)&&Tree.Clean(old)==old){
+                var path=Path.Combine(shelf,old+".library-ms");
+                if(!File.Exists(path))continue;
+                var archive=Directory.CreateDirectory(Path.Combine(cfg.Local,"Retired libraries"));
+                File.Move(path,Path.Combine(archive.FullName,Guid.NewGuid().ToString("N")+".library-ms"));
+            }
+        File.WriteAllText(manifest+".new",System.Text.Json.JsonSerializer.Serialize(next));
+        File.Move(manifest+".new",manifest,true);
+    }
     internal static void TestFile(string file)
     {
         if(File.Exists(file))return;

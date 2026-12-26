@@ -43,6 +43,7 @@ internal static class Diagnostics
             try
             {
                 var test=Path.Combine(cfg.Local,"Folio-test.library-ms");
+                Library.Publish(cfg,b.Current);
                 Library.TestFile(test);
                 Library.Set(test,cfg.Mount+Bridge.LibraryPath,true);
                 Library.Set(test,cfg.Mount+Bridge.DomainPath,true);

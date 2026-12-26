@@ -56,8 +56,12 @@ internal sealed class Tree
     // One prefix per (domain, base). Descendants and in-progress writes share
     // canonical entries. Never resolve a chain of aliases or copy the vault.
     internal readonly Dictionary<string,Entry> Routes = new(Ci);
+    internal readonly Dictionary<string,Entry> Files=new(Ci);
+    internal readonly Dictionary<string,string[]> Libraries=new(Ci);
+    internal readonly Dictionary<string,Entry> Members=new(Ci);
     internal string Resolve(string path)
     {
+        if(Files.TryGetValue(path,out var file))return file.Path;
         if(!path.StartsWith(Bridge.DomainPath+@"\",StringComparison.OrdinalIgnoreCase))return path;
         int split=path.IndexOf('\\',Bridge.DomainPath.Length+1);
         if(split<0)return path;

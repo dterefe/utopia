@@ -93,7 +93,7 @@ internal sealed class Drive(Bridge backend) : FileSystemBase
         info = e.Info();
         node = e;
         desc = new Handle(e);
-        name = path.StartsWith(Bridge.DomainPath+@"\",StringComparison.OrdinalIgnoreCase) ? path : e.Path;
+        name = path.StartsWith(@"\Records\",StringComparison.OrdinalIgnoreCase) || path.StartsWith(Bridge.DomainPath+@"\",StringComparison.OrdinalIgnoreCase) ? path : e.Path;
         return STATUS_SUCCESS;
     }
     public override int Create(string path, uint options, uint access, uint attributes, byte[] sd, ulong alloc,
@@ -114,7 +114,7 @@ internal sealed class Drive(Bridge backend) : FileSystemBase
         if (!isDir) backend.Resize(handle,0);
         node = e;
         desc = handle;
-        name = path.StartsWith(Bridge.DomainPath+@"\",StringComparison.OrdinalIgnoreCase) ? path : e.Path;
+        name = path.StartsWith(@"\Records\",StringComparison.OrdinalIgnoreCase) || path.StartsWith(Bridge.DomainPath+@"\",StringComparison.OrdinalIgnoreCase) ? path : e.Path;
         info = e.Info();
         return STATUS_SUCCESS;
     }

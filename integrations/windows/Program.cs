@@ -53,9 +53,15 @@ internal static class Program
             }
             if(command is "--attach" or "--detach" or "--attached")
             {
-                string[] paths=[cfg.Mount+Bridge.LibraryPath,cfg.Mount+Bridge.DomainPath];
+                string[] paths=[Library.Shelf(cfg)];
                 if(command=="--attach" && (!IsOurs(cfg) || !paths.All(Directory.Exists)))return 4;
                 if(command!="--attached")foreach(var path in paths)Library.Set(Library.FilePath,path,command=="--attach");
+                if(command=="--attach"){
+                    // Only retire the two former Utopia views after the new shelf is attached.
+                    if(!Library.Set(Library.FilePath,Library.Shelf(cfg),null))return 5;
+                    foreach(var former in new[]{Bridge.LibraryPath,Bridge.DomainPath})
+                        Library.Set(Library.FilePath,cfg.Mount+former,false);
+                }
                 return paths.All(path=>Library.Set(Library.FilePath,path,null)==(command!="--detach"))?0:5;
             }
             if(command=="--test-web")return Diagnostics.Web(cfg);

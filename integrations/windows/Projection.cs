@@ -24,6 +24,8 @@ internal sealed partial class Bridge
         Api.Health();
         Api.Session();
         var tree=new Tree{Account=Api.Account};
+        var records=tree.Add(tree.Root,"Records",Domain.View);
+        var groups=tree.Add(tree.Root,"Membership",Domain.View);
         var top=tree.Add(tree.Root,"Knowledge bases",Domain.Workspaces);
         var views=tree.Add(tree.Root,"By domain",Domain.View);
         var lenses=new[]{"Library","Classes","Entities","Properties"}.Select(name=>tree.Add(views,name,Domain.View)).ToArray();
@@ -47,6 +49,13 @@ internal sealed partial class Bridge
                 node.Editable=item.Str("my_role") is "owner" or "admin";
                 tree.Kbs++;
                 ProjectKb(tree,node);
+                var title=workspaces.Count==1 ? node.Name : ws.Name+" · "+node.Name;
+                var items=tree.Add(records,title,Domain.View,node.Id);
+                items.Kb=node.Id;items.Workspace=node.Workspace;items.Visibility=node.Visibility;
+                items.Writable=node.Writable;
+                var members=tree.Add(groups,node.Id,Domain.View);
+                ProjectRecords(tree,node,items,members);
+                tree.Libraries.Add(items.Name,[Cfg.Mount+node.Path+@"\Library",Cfg.Mount+items.Path]);
                 foreach(var lens in lenses)
                 {
                     var dest=tree.Nodes[Path.Combine(node.Path,lens.Name)];
@@ -64,6 +73,46 @@ internal sealed partial class Bridge
         }
         foreach(var route in tree.Routes)tree.Nodes[route.Key].Index=route.Value.Index;
         return tree;
+    }
+
+    private static void ProjectRecords(Tree t,Entry kb,Entry items,Entry members)
+    {
+        IEnumerable<Entry> Rows(string folder,Domain kind)=>t.Lists[Path.Combine(kb.Path,folder)].Where(x=>x.Kind==kind);
+        var byType=new Dictionary<string,Entry>();
+        var label=new Dictionary<string,string>();
+        void Card(Entry parent,string text,string route,string hint,int icon,Entry? entity=null)
+        {
+            var label=Tree.Clean(text);
+            var e=t.Add(parent,label[..Math.Min(label.Length,98)]+".lnk",
+                entity==null?Domain.Shortcut:Domain.Entity,entity?.Id??kb.Id,false);
+            e.Revision="lazy";e.Load=()=>ShellLink.Make(route,hint,icon);
+            if(entity==null)return;
+            e.Type=entity.Type;e.Data=entity.Data;e.Editable=entity.Editable;
+        }
+        Card(items,"Ontology","/kb/"+kb.Id+"/ontology","Edit classes and properties",21);
+        Card(items,"Graph","/kb/"+kb.Id+"/graph","Explore relationships",17);
+        foreach(var c in Rows("Classes",Domain.Class))
+        {
+            string key="members:"+kb.Id+":"+c.Id;
+            var set=t.Add(members,c.Id,Domain.View);
+            set.Workspace=kb.Workspace;set.Kb=kb.Id;set.Visibility=kb.Visibility;set.Writable=kb.Writable;
+            label[c.Id]=c.Name;byType[c.Id]=set;t.Members[key]=set;
+            Card(items,c.Name+" · Class",key,"Class · "+c.Name+" · Show members",41);
+        }
+        foreach(var entity in Rows("Entities",Domain.Entity))
+        {
+            string route="/kb/"+kb.Id+"/graph?entity="+entity.Id+"&focus="+entity.Id;
+            string hint=label.GetValueOrDefault(entity.Type,"Unclassified")+" · "+kb.Name;
+            Card(items,entity.Name,route,hint,220,entity);
+            if(byType.TryGetValue(entity.Type,out var set))Card(set,entity.Name,route,hint,220,entity);
+        }
+        foreach(var prop in Rows("Properties",Domain.Property))
+        {
+            var original=t.Nodes[Path.Combine(prop.Path,"Definition.json")];
+            var file=t.Add(items,prop.Name[..Math.Min(prop.Name.Length,90)]+".property.json",Domain.Definition,prop.Id,false);
+            file.Size=original.Size;file.Editable=original.Editable;
+            t.Files[file.Path]=original;
+        }
     }
 
     private void ProjectKb(Tree tree,Entry kb)

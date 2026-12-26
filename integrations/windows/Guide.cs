@@ -5,10 +5,18 @@ internal static class Guide
     internal const string Drive = """
     Utopia in Windows Explorer
 
-    In Folio, open a knowledge base, then choose Library, Classes, Entities
-    or Properties. To start with a domain, open one of those four folders
-    directly in Folio, then choose a knowledge base. Both paths edit the
-    same Utopia records. No default knowledge base receives your files.
+    Folio lists Windows Libraries, one per knowledge base. Open a Library
+    to see its documents and ontology records together. Save documents
+    inside the intended knowledge base. The Folio root is a catalog.
+
+    Class shortcuts show the current members. Entity shortcuts open the
+    selected entity in Graph. F2 renames the entity where permitted.
+    A .property.json file edits a property definition. Its domains specify
+    the classes it applies to. Built-in definitions are read-only.
+    Graph and Ontology open the corresponding Utopia tools.
+
+    For file operations, use the Knowledge bases branch on the drive.
+    The following creation and move commands apply to that branch.
 
     A name ending in [Open] is
     visible to other Utopia users. A restricted base uses Utopia's member list.
